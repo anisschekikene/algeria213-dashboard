@@ -1,0 +1,66 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "algeria213-dashboard",
+  "post": {
+    "dir": "dist/client",
+    "entrypoints": {
+      "default": {
+        "inline": true,
+        "entry": "splash.html"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "media": {
+    "dir": "public"
+  },
+  "server": {
+    "dir": "dist/server",
+    "entry": "index.cjs"
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "Create Algeria Daily Dashboard Post",
+        "description": "Post the daily utility dashboard for r/Algeria_213",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/post-create"
+      }
+    ]
+  },
+  "permissions": {
+    "reddit": {
+      "enable": true
+    },
+    "http": {
+      "enable": true,
+      "domains": [
+        "www.devisesquare.com",
+        "easyalgerie.com",
+        "api.open-meteo.com",
+        "api.aladhan.com"
+      ]
+    }
+  },
+  "scheduler": {
+    "tasks": {
+      "sync-dashboard-rates": {
+        "endpoint": "/internal/scheduler/sync-rates",
+        "cron": "*/30 * * * *"
+      }
+    }
+  },
+  "triggers": {
+    "onAppInstall": "/internal/triggers/on-app-install"
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build"
+  },
+  "dev": {
+    "subreddit": "Algeria_213_TEST"
+  }
+}
