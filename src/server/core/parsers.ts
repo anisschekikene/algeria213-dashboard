@@ -175,6 +175,57 @@ export const parseEasyAlgeriePayload = (
   return { rates, officialUpdatedAt, squareUpdatedAt };
 };
 
+export const parseOpenErApiPayload = (
+  payload: unknown
+): {
+  rates: CurrencyRate[];
+  officialUpdatedAt: string | null;
+} => {
+  if (!payload || typeof payload !== 'object') {
+    return { rates: [], officialUpdatedAt: null };
+  }
+
+  const obj = payload as {
+    result?: unknown;
+    time_last_update_utc?: unknown;
+    rates?: Record<string, unknown>;
+  };
+
+  if (obj.result !== 'success' || !obj.rates || typeof obj.rates !== 'object') {
+    return { rates: [], officialUpdatedAt: null };
+  }
+
+  const dzdPerUsd = asFinitePositive(obj.rates.DZD);
+  if (dzdPerUsd === null) {
+    return { rates: [], officialUpdatedAt: null };
+  }
+
+  const updatedIso =
+    typeof obj.time_last_update_utc === 'string' &&
+    !Number.isNaN(Date.parse(obj.time_last_update_utc))
+      ? new Date(Date.parse(obj.time_last_update_utc)).toISOString()
+      : new Date().toISOString();
+
+  const rates: CurrencyRate[] = [];
+  for (const code of CURRENCY_ORDER) {
+    const unitPerUsd = code === 'USD' ? 1 : asFinitePositive(obj.rates[code]);
+    if (unitPerUsd === null) continue;
+    const dzdPerUnit = dzdPerUsd / unitPerUsd;
+    rates.push({
+      code,
+      name: CURRENCY_NAMES[code],
+      official: Number(dzdPerUnit.toFixed(2)),
+      squareBuy: null,
+      squareSell: null,
+      squareSource: 'Set in Mod tab',
+      updatedAt: updatedIso,
+      isManualOverride: false,
+    });
+  }
+
+  return { rates, officialUpdatedAt: updatedIso };
+};
+
 export const weatherCodeToLabel = (code: number): string => {
   if (code === 0) return 'Clear';
   if (code >= 1 && code <= 3) return 'Partly cloudy';

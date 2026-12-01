@@ -11,12 +11,11 @@ Daily utility dashboard for `r/Algeria_213` inside a single pinned Reddit Devvit
 
 This app only performs read-only `GET` requests to fetch public currency, weather, and prayer-time data:
 
-- `www.devisesquare.com`: Fetches public Square Port-Said parallel DZD buy/sell quotes (`EUR`, `USD`, `GBP`, `CAD`).
-- `easyalgerie.com`: Fetches public official and fallback DZD exchange rate JSON (`https://easyalgerie.com/api/v1/dinar/rates`).
+- `open.er-api.com`: Fetches public official exchange rate JSON (`https://open.er-api.com/v6/latest/USD`) to compute DZD rates.
 - `api.open-meteo.com`: Fetches public weather forecasts for Algerian wilaya coordinates.
 - `api.aladhan.com`: Fetches daily prayer times for Algerian cities using Method 19 (Ministry of Religious Affairs and Wakfs of Algeria).
 
-No Reddit user data or credentials are sent to any external domain.
+Square Port-Said parallel market quotes can be updated directly by subreddit moderators in the Mod tab (stored in Devvit Redis). No Reddit user data or credentials are sent to any external domain.
 
 ## Commands
 

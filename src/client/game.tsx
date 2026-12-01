@@ -698,7 +698,7 @@ export const App = () => {
       <footer className="border-t border-neutral-200 px-4 py-3 dark:border-neutral-800">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
           <span>
-            DeviseSquare · EasyAlgerie · Open-Meteo · Aladhan (Method 19)
+            OpenER-API · Open-Meteo · Aladhan (Method 19)
           </span>
           <button
             type="button"

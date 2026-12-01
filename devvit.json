@@ -38,8 +38,7 @@
     "http": {
       "enable": true,
       "domains": [
-        "www.devisesquare.com",
-        "easyalgerie.com",
+        "open.er-api.com",
         "api.open-meteo.com",
         "api.aladhan.com"
       ]

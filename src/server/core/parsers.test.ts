@@ -3,6 +3,7 @@ import {
   parseAladhanResponse,
   parseDeviseSquareHtml,
   parseEasyAlgeriePayload,
+  parseOpenErApiPayload,
   parseOpenMeteoResponse,
 } from './parsers';
 
@@ -51,6 +52,22 @@ describe('parseEasyAlgeriePayload', () => {
     expect(parsed.rates[0]?.official).toBe(150.38);
     expect(parsed.rates[0]?.squareBuy).toBe(274);
     expect(parsed.rates[0]?.squareSell).toBe(276);
+  });
+});
+
+describe('parseOpenErApiPayload', () => {
+  it('computes official DZD rates from USD base response', () => {
+    const parsed = parseOpenErApiPayload({
+      result: 'success',
+      time_last_update_utc: 'Tue, 01 Dec 2026 00:00:01 +0000',
+      rates: {
+        USD: 1,
+        DZD: 135,
+        EUR: 0.9,
+      },
+    });
+    expect(parsed.rates.find((r) => r.code === 'USD')?.official).toBe(135);
+    expect(parsed.rates.find((r) => r.code === 'EUR')?.official).toBe(150);
   });
 });
 

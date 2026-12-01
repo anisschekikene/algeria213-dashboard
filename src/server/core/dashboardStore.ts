@@ -12,10 +12,8 @@ import {
 import { getUpcomingHolidays } from './holidays';
 import {
   parseAladhanResponse,
-  parseDeviseSquareHtml,
-  parseEasyAlgeriePayload,
+  parseOpenErApiPayload,
   parseOpenMeteoResponse,
-  type SquareQuote,
 } from './parsers';
 
 const KEYS = {
@@ -75,10 +73,22 @@ export const saveModOverrides = async (
   return overrides;
 };
 
+const CORE_NAMES: Record<CoreSquareCurrency, string> = {
+  EUR: 'Euro',
+  USD: 'US Dollar',
+  GBP: 'British Pound',
+  CAD: 'Canadian Dollar',
+};
+
 export const applyOverridesToRates = (
   payload: RatesPayload,
   overrides: DashboardModOverrides
 ): RatesPayload => {
+  const existingByCode = new Map<string, CurrencyRate>();
+  for (const rate of payload.rates) {
+    existingByCode.set(rate.code, rate);
+  }
+
   const updatedRates: CurrencyRate[] = payload.rates.map((rate) => {
     const code = rate.code;
     if (code === 'EUR' || code === 'USD' || code === 'GBP' || code === 'CAD') {
@@ -88,7 +98,7 @@ export const applyOverridesToRates = (
           ...rate,
           squareBuy: override.buy,
           squareSell: override.sell,
-          squareSource: 'Mod override',
+          squareSource: 'Square (Mod)',
           updatedAt: overrides.updatedAt ?? rate.updatedAt,
           isManualOverride: true,
         };
@@ -97,36 +107,39 @@ export const applyOverridesToRates = (
     return rate;
   });
 
+  // Ensure mod Square overrides still appear even if official FX API has not synced yet
+  for (const code of ['EUR', 'USD', 'GBP', 'CAD'] as const) {
+    const override = overrides.rates[code];
+    if (
+      !existingByCode.has(code) &&
+      override &&
+      override.buy > 0 &&
+      override.sell > 0
+    ) {
+      updatedRates.push({
+        code,
+        name: CORE_NAMES[code],
+        official: 0,
+        squareBuy: override.buy,
+        squareSell: override.sell,
+        squareSource: 'Square (Mod)',
+        updatedAt: overrides.updatedAt ?? new Date().toISOString(),
+        isManualOverride: true,
+      });
+    }
+  }
+
   return {
     ...payload,
     rates: updatedRates,
+    squareUpdatedAt: overrides.updatedAt ?? payload.squareUpdatedAt,
     modNote: overrides.note,
   };
 };
 
-const fetchDeviseSquareQuotes = async (): Promise<
-  Partial<Record<CoreSquareCurrency, SquareQuote>>
-> => {
+const fetchOpenErApi = async () => {
   const response = await withTimeout(
-    fetch('https://www.devisesquare.com/', {
-      headers: {
-        'User-Agent':
-          'Algeria213Dashboard/1.0 (+https://www.reddit.com/r/Algeria_213)',
-      },
-    }),
-    12000,
-    'DeviseSquare'
-  );
-  if (!response.ok) {
-    throw new Error(`DeviseSquare HTTP ${response.status}`);
-  }
-  const html = await response.text();
-  return parseDeviseSquareHtml(html);
-};
-
-const fetchEasyAlgerie = async () => {
-  const response = await withTimeout(
-    fetch('https://easyalgerie.com/api/v1/dinar/rates', {
+    fetch('https://open.er-api.com/v6/latest/USD', {
       headers: {
         'User-Agent':
           'Algeria213Dashboard/1.0 (+https://www.reddit.com/r/Algeria_213)',
@@ -134,20 +147,19 @@ const fetchEasyAlgerie = async () => {
       },
     }),
     12000,
-    'EasyAlgerie'
+    'OpenER-API'
   );
   if (!response.ok) {
-    throw new Error(`EasyAlgerie HTTP ${response.status}`);
+    throw new Error(`OpenER-API HTTP ${response.status}`);
   }
   const json: unknown = await response.json();
-  return parseEasyAlgeriePayload(json);
+  return parseOpenErApiPayload(json);
 };
 
 export const syncRates = async (): Promise<RatesPayload> => {
   const nowIso = new Date().toISOString();
-  const [easyResult, squareResult, overrides] = await Promise.allSettled([
-    fetchEasyAlgerie(),
-    fetchDeviseSquareQuotes(),
+  const [erResult, overrides] = await Promise.allSettled([
+    fetchOpenErApi(),
     getModOverrides(),
   ]);
 
@@ -156,79 +168,24 @@ export const syncRates = async (): Promise<RatesPayload> => {
       ? overrides.value
       : structuredClone(DEFAULT_OVERRIDES);
 
-  const easy =
-    easyResult.status === 'fulfilled'
-      ? easyResult.value
-      : { rates: [], officialUpdatedAt: null, squareUpdatedAt: null };
+  const er =
+    erResult.status === 'fulfilled'
+      ? erResult.value
+      : { rates: [], officialUpdatedAt: null };
 
-  if (easyResult.status === 'rejected') {
-    console.error(`EasyAlgerie sync failed: ${String(easyResult.reason)}`);
-  }
-
-  const squareQuotes =
-    squareResult.status === 'fulfilled' ? squareResult.value : {};
-  if (squareResult.status === 'rejected') {
-    console.error(`DeviseSquare sync failed: ${String(squareResult.reason)}`);
-  }
-
-  let squareUpdatedAt = easy.squareUpdatedAt;
-  const mergedRates: CurrencyRate[] = easy.rates.map((item) => {
-    if (
-      item.code === 'EUR' ||
-      item.code === 'USD' ||
-      item.code === 'GBP' ||
-      item.code === 'CAD'
-    ) {
-      const ds = squareQuotes[item.code];
-      if (ds) {
-        squareUpdatedAt = ds.updatedAt;
-        return {
-          ...item,
-          squareBuy: ds.buy,
-          squareSell: ds.sell,
-          squareSource: 'Square Port-Said',
-          updatedAt: ds.updatedAt,
-        };
-      }
-    }
-    return item;
-  });
-
-  // If EasyAlgerie failed completely but DeviseSquare succeeded, still expose core Square quotes
-  if (mergedRates.length === 0 && Object.keys(squareQuotes).length > 0) {
-    const coreNames: Record<CoreSquareCurrency, string> = {
-      EUR: 'Euro',
-      USD: 'US Dollar',
-      GBP: 'British Pound',
-      CAD: 'Canadian Dollar',
-    };
-    (['EUR', 'USD', 'GBP', 'CAD'] as const).forEach((code) => {
-      const ds = squareQuotes[code];
-      if (ds) {
-        squareUpdatedAt = ds.updatedAt;
-        mergedRates.push({
-          code,
-          name: coreNames[code],
-          official: 0,
-          squareBuy: ds.buy,
-          squareSell: ds.sell,
-          squareSource: 'Square Port-Said',
-          updatedAt: ds.updatedAt,
-          isManualOverride: false,
-        });
-      }
-    });
+  if (erResult.status === 'rejected') {
+    console.error(`OpenER-API sync failed: ${String(erResult.reason)}`);
   }
 
   const basePayload: RatesPayload = {
-    rates: mergedRates,
-    officialUpdatedAt: easy.officialUpdatedAt,
-    squareUpdatedAt,
-    lastSyncAt: mergedRates.length > 0 ? nowIso : null,
+    rates: er.rates,
+    officialUpdatedAt: er.officialUpdatedAt,
+    squareUpdatedAt: activeOverrides.updatedAt,
+    lastSyncAt: er.rates.length > 0 ? nowIso : null,
     modNote: activeOverrides.note,
   };
 
-  if (mergedRates.length > 0) {
+  if (er.rates.length > 0) {
     await redis.set(KEYS.rates, JSON.stringify(basePayload));
   }
 

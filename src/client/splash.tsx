@@ -87,71 +87,100 @@ export const Splash = () => {
                 />
               ))}
             </div>
-          ) : coreRates.length === 0 ? (
-            <div className="flex items-center justify-between py-4">
-              <div>
-                <p className="text-xs font-semibold">Rates not cached yet</p>
-                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                  Requires approved domains in Developer Settings.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={syncing}
-                onClick={() => void handleRetry()}
-                className="cursor-pointer rounded bg-[#006233] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004D28] disabled:opacity-50"
-              >
-                {syncing ? 'Syncing...' : 'Sync'}
-              </button>
-            </div>
           ) : (
-            <div>
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                    <th className="py-1.5 font-medium">Currency</th>
-                    <th className="py-1.5 text-right font-medium">Official</th>
-                    <th className="py-1.5 text-right font-medium">
-                      Square Buy / Sell
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-neutral-200 tabular-nums dark:divide-neutral-800">
-                  {coreRates.map((rate) => (
-                    <tr key={rate.code}>
-                      <td className="py-2 font-semibold">
-                        {rate.code}{' '}
-                        <span className="font-normal text-neutral-500 dark:text-neutral-400">
-                          {rate.name}
-                        </span>
-                      </td>
-                      <td className="py-2 text-right text-neutral-600 dark:text-neutral-300">
-                        {formatDzd(rate.official)} DZD
-                      </td>
-                      <td className="py-2 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
-                        {formatDzd(rate.squareBuy)} /{' '}
-                        {formatDzd(rate.squareSell)} DZD
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {wilaya?.weather || nextPrayer ? (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-2 text-[11px] text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                  <span>
-                    {wilaya?.wilaya.name}:{' '}
-                    {wilaya?.weather
-                      ? `${wilaya.weather.temperatureC}°C, ${wilaya.weather.condition}`
-                      : 'Weather unavailable'}
-                  </span>
-                  {nextPrayer ? (
-                    <span>
-                      Next prayer: {nextPrayer.name} {nextPrayer.time}
+            <div className="space-y-3">
+              {wilaya?.weather || wilaya?.prayers ? (
+                <section className="rounded border border-neutral-200 px-3 py-2.5 dark:border-neutral-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold">
+                      {wilaya.wilaya.name}
+                      {wilaya.weather
+                        ? `: ${wilaya.weather.temperatureC}°C, ${wilaya.weather.condition}`
+                        : ''}
                     </span>
+                    {nextPrayer ? (
+                      <span className="font-semibold text-[#006233] dark:text-[#3DB877]">
+                        Next: {nextPrayer.name} {nextPrayer.time}
+                      </span>
+                    ) : null}
+                  </div>
+                  {wilaya.prayers ? (
+                    <div className="mt-2 grid grid-cols-5 gap-1.5 border-t border-neutral-200 pt-2 text-center text-[11px] tabular-nums dark:border-neutral-800">
+                      {(
+                        [
+                          ['Fajr', wilaya.prayers.fajr],
+                          ['Dhuhr', wilaya.prayers.dhuhr],
+                          ['Asr', wilaya.prayers.asr],
+                          ['Maghrib', wilaya.prayers.maghrib],
+                          ['Isha', wilaya.prayers.isha],
+                        ] as const
+                      ).map(([label, time]) => (
+                        <div key={label}>
+                          <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                            {label}
+                          </div>
+                          <div className="font-semibold">{time}</div>
+                        </div>
+                      ))}
+                    </div>
                   ) : null}
-                </div>
+                </section>
               ) : null}
+
+              {coreRates.length === 0 ? (
+                <div className="flex items-center justify-between rounded border border-neutral-200 px-3 py-2.5 dark:border-neutral-800">
+                  <div>
+                    <p className="text-xs font-semibold">
+                      DZD rates not synced yet
+                    </p>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                      Official rates sync once open.er-api.com is approved, or
+                      set Square quotes in the Mod tab.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={syncing}
+                    onClick={() => void handleRetry()}
+                    className="ml-2 shrink-0 cursor-pointer rounded bg-[#006233] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004D28] disabled:opacity-50"
+                  >
+                    {syncing ? 'Syncing...' : 'Sync'}
+                  </button>
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                      <th className="py-1.5 font-medium">Currency</th>
+                      <th className="py-1.5 text-right font-medium">
+                        Official
+                      </th>
+                      <th className="py-1.5 text-right font-medium">
+                        Square Buy / Sell
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-200 tabular-nums dark:divide-neutral-800">
+                    {coreRates.map((rate) => (
+                      <tr key={rate.code}>
+                        <td className="py-1.5 font-semibold">
+                          {rate.code}{' '}
+                          <span className="font-normal text-neutral-500 dark:text-neutral-400">
+                            {rate.name}
+                          </span>
+                        </td>
+                        <td className="py-1.5 text-right text-neutral-600 dark:text-neutral-300">
+                          {formatDzd(rate.official)} DZD
+                        </td>
+                        <td className="py-1.5 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
+                          {formatDzd(rate.squareBuy)} /{' '}
+                          {formatDzd(rate.squareSell)} DZD
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
         </main>
