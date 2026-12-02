@@ -39,6 +39,14 @@ vi.mock('./trpc', () => ({
             lastSyncAt: new Date().toISOString(),
             modNote: '',
           },
+          regionalWeather: [
+            {
+              code: '16',
+              name: 'Algiers',
+              temperatureC: 19,
+              condition: 'Clear',
+            },
+          ],
           defaultWilaya: {
             wilaya: {
               code: '16',
@@ -98,7 +106,7 @@ describe('Splash', () => {
     });
 
     const openButton = Array.from(document.querySelectorAll('button')).find(
-      (b) => /Open Dashboard/i.test(b.textContent ?? '')
+      (b) => /Open Practical Hub/i.test(b.textContent ?? '')
     );
     expect(openButton).toBeTruthy();
     openButton!.click();

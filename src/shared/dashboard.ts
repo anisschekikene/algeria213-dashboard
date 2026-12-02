@@ -51,6 +51,13 @@ export type WilayaLocation = {
   lon: number;
 };
 
+export type DailyForecast = {
+  dateIso: string;
+  minC: number;
+  maxC: number;
+  condition: string;
+};
+
 export type WeatherSnapshot = {
   temperatureC: number;
   apparentC: number;
@@ -59,6 +66,14 @@ export type WeatherSnapshot = {
   condition: string;
   minC: number | null;
   maxC: number | null;
+  forecast: DailyForecast[];
+};
+
+export type RegionWeatherSummary = {
+  code: string;
+  name: string;
+  temperatureC: number;
+  condition: string;
 };
 
 export type PrayerTimes = {
@@ -87,12 +102,26 @@ export type HolidayEntry = {
 
 export type DashboardState = {
   rates: RatesPayload;
+  regionalWeather: RegionWeatherSummary[];
   defaultWilaya: WilayaSnapshot;
   holidays: HolidayEntry[];
   overrides: DashboardModOverrides;
   isModerator: boolean;
   username: string | null;
   subredditName: string;
+};
+
+export type EmergencyNumber = {
+  service: string;
+  number: string;
+  note: string;
+};
+
+export type PortalLink = {
+  category: 'bills' | 'transport' | 'admin';
+  name: string;
+  url: string;
+  note: string;
 };
 
 export const CURRENCY_ORDER: readonly CurrencyCode[] = [
@@ -114,6 +143,8 @@ export const CORE_SQUARE_CURRENCIES: readonly CoreSquareCurrency[] = [
   'GBP',
   'CAD',
 ];
+
+export const FEATURED_REGION_CODES = ['16', '31', '25', '11'] as const;
 
 export const WILAYAS: readonly WilayaLocation[] = [
   { code: '16', name: 'Algiers (Alger)', aladhanCity: 'Algiers', lat: 36.7538, lon: 3.0588 },
@@ -140,4 +171,34 @@ export const WILAYAS: readonly WilayaLocation[] = [
   { code: '01', name: 'Adrar', aladhanCity: 'Adrar', lat: 27.8743, lon: -0.2939 },
   { code: '11', name: 'Tamanrasset', aladhanCity: 'Tamanrasset', lat: 22.785, lon: 5.5228 },
   { code: '37', name: 'Tindouf', aladhanCity: 'Tindouf', lat: 27.6711, lon: -8.1474 },
+];
+
+export const EMERGENCY_NUMBERS: readonly EmergencyNumber[] = [
+  { service: 'Police (Surete Nationale)', number: '1548 / 17', note: 'Urban areas & cities' },
+  { service: 'Gendarmerie Nationale', number: '1055', note: 'Highways & rural areas' },
+  { service: 'Civil Protection (Fire / Ambulance)', number: '14 / 1021', note: 'Medical & fire emergencies' },
+  { service: 'SAMU (Medical Emergency)', number: '3030', note: 'Urgent medical dispatch' },
+  { service: 'Child Protection', number: '1111', note: '24/7 national helpline' },
+  { service: 'Coast Guard', number: '1054', note: 'Sea rescue & coastal alerts' },
+];
+
+export const OFFICIAL_PORTALS: readonly PortalLink[] = [
+  { category: 'bills', name: 'Sonelgaz (Electricity & Gas)', url: 'https://www.sonelgaz.dz', note: 'Check and pay electricity/gas bills' },
+  { category: 'bills', name: 'Algerie Telecom (Idoom)', url: 'https://www.algerietelecom.dz', note: 'Fiber, ADSL, and 4G LTE recharge' },
+  { category: 'bills', name: 'Algerie Poste / BaridiMob', url: 'https://www.poste.dz', note: 'CCP accounts, Edahabia, and bill payments' },
+  { category: 'bills', name: 'SEAAL (Algiers & Tipaza Water)', url: 'https://www.seaal.dz', note: 'Water billing and outage notices' },
+  { category: 'transport', name: 'Air Algerie', url: 'https://airalgerie.dz', note: 'Domestic & international flights' },
+  { category: 'transport', name: 'SNTF (National Rail)', url: 'https://www.sntf.dz', note: 'Intercity & suburban train schedules' },
+  { category: 'transport', name: 'Algerie Ferries', url: 'https://algerieferries.dz', note: 'Sea crossings (Marseille, Alicante, Genoa)' },
+  { category: 'transport', name: 'Yassir (Ride-hailing)', url: 'https://yassir.com', note: 'Standard taxi/VTC app across major cities' },
+  { category: 'admin', name: 'Biometric Passport & ID', url: 'https://passeport.interieur.gov.dz', note: 'Track passport and national ID status' },
+  { category: 'admin', name: 'Civil Status (Etat Civil)', url: 'https://etatcivil.interieur.gov.dz', note: 'Online birth/civil certificates' },
+  { category: 'admin', name: 'ANAE (Auto-Entrepreneur)', url: 'https://www.anae.dz', note: 'Freelancer & solo business registration' },
+];
+
+export const SURVIVAL_BASICS: readonly { label: string; value: string }[] = [
+  { label: 'Workweek & Weekend', value: 'Sunday to Thursday workweek. Friday and Saturday are the weekend.' },
+  { label: 'Cash & Centimes', value: 'Cash is still king. Locals quote prices in centimes: 1,000 DZD = 100 elf (100,000 centimes), 10,000 DZD = 1 melyoun.' },
+  { label: 'SIM Cards (Visitors)', value: 'Mobilis, Djezzy, and Ooredoo sell prepaid 4G SIMs at airports and agencies with your passport.' },
+  { label: 'Power & Dialing', value: '230V / 50Hz, Type C & F European plugs. Country dialing code is +213 (UTC+1 year-round).' },
 ];

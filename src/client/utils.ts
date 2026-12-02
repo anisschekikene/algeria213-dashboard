@@ -30,12 +30,32 @@ export const formatDzd = (value: number | null): string => {
     : value.toFixed(2);
 };
 
+export const formatCentimes = (dzd: number): string => {
+  if (!Number.isFinite(dzd) || dzd <= 0) return '-';
+  const centimes = dzd * 100;
+  if (centimes >= 1_000_000) {
+    const millions = centimes / 1_000_000;
+    return `${millions.toFixed(2).replace(/\.?0+$/, '')} melyoun`;
+  }
+  if (centimes >= 1_000) {
+    const thousands = centimes / 1_000;
+    return `${thousands.toFixed(1).replace(/\.0$/, '')} elf`;
+  }
+  return `${Math.round(centimes)} centimes`;
+};
+
+export const getAlgeriaClock = (now: Date = new Date()): string => {
+  const dz = new Date(now.getTime() + 60 * 60 * 1000);
+  const hh = String(dz.getUTCHours()).padStart(2, '0');
+  const mm = String(dz.getUTCMinutes()).padStart(2, '0');
+  return `${hh}:${mm} CET`;
+};
+
 export const getNextPrayer = (
   prayers: PrayerTimes | null,
   now: Date = new Date()
 ): { name: string; time: string } | null => {
   if (!prayers) return null;
-  // Algeria is UTC+1 year-round
   const dz = new Date(now.getTime() + 60 * 60 * 1000);
   const nowMinutes = dz.getUTCHours() * 60 + dz.getUTCMinutes();
 

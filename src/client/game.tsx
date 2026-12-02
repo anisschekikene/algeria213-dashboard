@@ -11,6 +11,9 @@ import {
 import { createRoot } from 'react-dom/client';
 import {
   CORE_SQUARE_CURRENCIES,
+  EMERGENCY_NUMBERS,
+  OFFICIAL_PORTALS,
+  SURVIVAL_BASICS,
   WILAYAS,
   type CoreSquareCurrency,
   type CurrencyCode,
@@ -18,10 +21,16 @@ import {
   type WilayaSnapshot,
 } from '../shared/dashboard';
 import { AlgeriaMark } from './components/AlgeriaEmblem';
-import { formatDzd, formatRelativeTime, getNextPrayer } from './utils';
+import {
+  formatCentimes,
+  formatDzd,
+  formatRelativeTime,
+  getAlgeriaClock,
+  getNextPrayer,
+} from './utils';
 import { trpc } from './trpc';
 
-type TabId = 'rates' | 'wilaya' | 'holidays' | 'mod';
+type TabId = 'rates' | 'survival' | 'weather' | 'holidays' | 'mod';
 type ConvertDirection = 'toDzd' | 'fromDzd';
 
 type OverrideDraft = Record<CoreSquareCurrency, { buy: string; sell: string }>;
@@ -31,6 +40,10 @@ const EMPTY_DRAFT: OverrideDraft = {
   USD: { buy: '', sell: '' },
   GBP: { buy: '', sell: '' },
   CAD: { buy: '', sell: '' },
+};
+
+const buildMapsSearchUrl = (query: string, city: string): string => {
+  return `https://www.google.com/maps/search/${encodeURIComponent(`${query} ${city} Algeria`)}`;
 };
 
 export const App = () => {
@@ -44,12 +57,15 @@ export const App = () => {
   const [selectedCurrency, setSelectedCurrency] = useState<CurrencyCode>('EUR');
   const [direction, setDirection] = useState<ConvertDirection>('toDzd');
 
-  // Wilaya weather + prayer state
+  // Wilaya selector (shared between Weather, Survival Maps, and optional Prayer Times)
   const [selectedWilaya, setSelectedWilaya] = useState('16');
   const [wilayaSnapshot, setWilayaSnapshot] = useState<WilayaSnapshot | null>(
     null
   );
   const [loadingWilaya, setLoadingWilaya] = useState(false);
+
+  // Optional prayer times toggle (hidden by default)
+  const [showPrayers, setShowPrayers] = useState(false);
 
   // Mod override draft state
   const [modNote, setModNote] = useState('');
@@ -91,7 +107,7 @@ export const App = () => {
         }
       } catch {
         if (active) {
-          showToast('Failed to load dashboard');
+          showToast('Failed to load hub');
         }
       } finally {
         if (active) {
@@ -117,12 +133,28 @@ export const App = () => {
     return Number.isFinite(n) && n > 0 ? n : 0;
   }, [amountInput]);
 
-  const convertValue = (unitRate: number | null): string => {
-    if (!unitRate || unitRate <= 0 || parsedAmount <= 0) return '-';
-    if (direction === 'toDzd') {
-      return `${Math.round(parsedAmount * unitRate).toLocaleString('en-US')} DZD`;
+  const activeWilayaObj = useMemo(
+    () => WILAYAS.find((w) => w.code === selectedWilaya) ?? WILAYAS[0]!,
+    [selectedWilaya]
+  );
+
+  const convertDzdAndCentimes = (
+    unitRate: number | null
+  ): { main: string; sub: string } => {
+    if (!unitRate || unitRate <= 0 || parsedAmount <= 0) {
+      return { main: '-', sub: '' };
     }
-    return `${(parsedAmount / unitRate).toFixed(2)} ${selectedCurrency}`;
+    if (direction === 'toDzd') {
+      const dzd = parsedAmount * unitRate;
+      return {
+        main: `${Math.round(dzd).toLocaleString('en-US')} DZD`,
+        sub: formatCentimes(dzd),
+      };
+    }
+    return {
+      main: `${(parsedAmount / unitRate).toFixed(2)} ${selectedCurrency}`,
+      sub: formatCentimes(parsedAmount),
+    };
   };
 
   const handleWilayaChange = async (code: string) => {
@@ -148,7 +180,7 @@ export const App = () => {
         ? await trpc.mod.syncRatesNow.mutate()
         : await trpc.dashboard.refreshRatesIfStale.mutate();
       hydrateFromState(updated);
-      showToast('Dashboard refreshed');
+      showToast('Hub refreshed');
     } catch {
       showToast('Refresh failed');
     } finally {
@@ -181,7 +213,7 @@ export const App = () => {
         },
       });
       hydrateFromState(updated);
-      showToast('Overrides saved');
+      showToast('Square quotes saved');
     } catch {
       showToast('Could not save overrides');
     } finally {
@@ -214,10 +246,11 @@ export const App = () => {
               <AlgeriaMark size={24} />
               <div>
                 <h1 className="text-base font-bold tracking-tight">
-                  r/Algeria_213 Daily Dashboard
+                  r/Algeria_213 Practical Hub
                 </h1>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  DZD rates (Official & Square) · Weather · Prayer times
+                  {getAlgeriaClock()} · DZD & Centimes · Survival Guide ·
+                  Weather
                   {state?.rates.lastSyncAt
                     ? ` · Synced ${formatRelativeTime(state.rates.lastSyncAt)}`
                     : ''}
@@ -238,9 +271,10 @@ export const App = () => {
           <nav className="flex items-center gap-5 overflow-x-auto">
             {(
               [
-                { id: 'rates', label: 'Rates & Converter' },
-                { id: 'wilaya', label: 'Weather & Prayers' },
-                { id: 'holidays', label: 'Holidays' },
+                { id: 'rates', label: 'DZD & Centimes' },
+                { id: 'survival', label: 'Survival & Links' },
+                { id: 'weather', label: 'Weather' },
+                { id: 'holidays', label: 'Holidays & More' },
               ] as const
             ).map((tab) => (
               <button
@@ -288,7 +322,7 @@ export const App = () => {
           <div className="space-y-5">
             {state?.rates.modNote ? (
               <div className="border-l-2 border-[#006233] bg-neutral-50 px-3 py-2 text-xs text-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
-                <span className="font-semibold">Mod note:</span>{' '}
+                <span className="font-semibold">Market note:</span>{' '}
                 {state.rates.modNote}
               </div>
             ) : null}
@@ -296,7 +330,7 @@ export const App = () => {
             <section className="rounded border border-neutral-200 p-3.5 dark:border-neutral-800">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                  DZD Converter
+                  DZD & Centimes Converter
                 </h2>
                 <button
                   type="button"
@@ -330,7 +364,10 @@ export const App = () => {
                   }
                   className="rounded border border-neutral-300 bg-neutral-50 px-3 py-1.5 text-sm font-semibold focus:border-[#006233] focus:outline-none dark:border-neutral-700 dark:bg-neutral-900"
                 >
-                  {rates.map((r) => (
+                  {(rates.length > 0
+                    ? rates
+                    : [{ code: 'EUR', name: 'Euro' }]
+                  ).map((r) => (
                     <option key={r.code} value={r.code}>
                       {r.code} ({r.name})
                     </option>
@@ -340,39 +377,50 @@ export const App = () => {
 
               {activeRate ? (
                 <div className="mt-3 grid grid-cols-3 divide-x divide-neutral-200 border-t border-neutral-200 pt-3 tabular-nums dark:divide-neutral-800 dark:border-neutral-800">
-                  <div className="pr-3">
-                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Official
-                    </div>
-                    <div className="mt-0.5 text-sm font-semibold">
-                      {convertValue(activeRate.official)}
-                    </div>
-                  </div>
-                  <div className="px-3">
-                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Square Buy
-                    </div>
-                    <div className="mt-0.5 text-sm font-bold text-[#006233] dark:text-[#3DB877]">
-                      {convertValue(activeRate.squareBuy)}
-                    </div>
-                  </div>
-                  <div className="pl-3">
-                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Square Sell
-                    </div>
-                    <div className="mt-0.5 text-sm font-bold">
-                      {convertValue(activeRate.squareSell)}
-                    </div>
-                  </div>
+                  {(
+                    [
+                      ['Official', activeRate.official, false],
+                      ['Square Buy', activeRate.squareBuy, true],
+                      ['Square Sell', activeRate.squareSell, false],
+                    ] as const
+                  ).map(([label, rateVal, highlight], idx) => {
+                    const converted = convertDzdAndCentimes(rateVal);
+                    return (
+                      <div
+                        key={label}
+                        className={
+                          idx === 0 ? 'pr-3' : idx === 1 ? 'px-3' : 'pl-3'
+                        }
+                      >
+                        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          {label}
+                        </div>
+                        <div
+                          className={`mt-0.5 text-sm font-bold ${
+                            highlight
+                              ? 'text-[#006233] dark:text-[#3DB877]'
+                              : ''
+                          }`}
+                        >
+                          {converted.main}
+                        </div>
+                        {converted.sub ? (
+                          <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                            {converted.sub}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
             </section>
 
             <section>
               {rates.length === 0 ? (
-                <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
-                  No rates available yet. Check Domain exceptions in Developer
-                  Settings or hit Refresh.
+                <div className="py-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                  Official rates are awaiting open.er-api.com approval. Mods can
+                  enter Square quotes in the Mod tab right away.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -395,22 +443,22 @@ export const App = () => {
                     <tbody className="divide-y divide-neutral-200 tabular-nums dark:divide-neutral-800">
                       {rates.map((rate) => (
                         <tr key={rate.code}>
-                          <td className="py-2.5">
+                          <td className="py-2">
                             <span className="font-semibold">{rate.code}</span>{' '}
                             <span className="text-neutral-500 dark:text-neutral-400">
                               {rate.name}
                             </span>
                           </td>
-                          <td className="py-2.5 text-right text-neutral-600 dark:text-neutral-300">
+                          <td className="py-2 text-right text-neutral-600 dark:text-neutral-300">
                             {formatDzd(rate.official)}
                           </td>
-                          <td className="py-2.5 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
+                          <td className="py-2 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
                             {formatDzd(rate.squareBuy)}
                           </td>
-                          <td className="py-2.5 text-right font-semibold">
+                          <td className="py-2 text-right font-semibold">
                             {formatDzd(rate.squareSell)}
                           </td>
-                          <td className="py-2.5 text-right text-[11px] text-neutral-500 dark:text-neutral-400">
+                          <td className="py-2 text-right text-[11px] text-neutral-500 dark:text-neutral-400">
                             {rate.squareSource}
                           </td>
                         </tr>
@@ -420,12 +468,123 @@ export const App = () => {
                 </div>
               )}
               <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">
-                Rates are indicative (DZD per 1 unit). Parallel quotes combine
-                Square Port-Said listings and cross-rates.
+                1,000 DZD = 100 elf (100,000 centimes) · 10,000 DZD = 1 melyoun.
               </p>
             </section>
           </div>
-        ) : activeTab === 'wilaya' ? (
+        ) : activeTab === 'survival' ? (
+          <div className="space-y-5">
+            <section>
+              <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                Emergency & Essential Numbers
+              </h2>
+              <div className="divide-y divide-neutral-200 rounded border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                {EMERGENCY_NUMBERS.map((item) => (
+                  <div
+                    key={item.service}
+                    className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold">{item.service}</div>
+                      <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                        {item.note}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-sm font-bold text-[#D21034] dark:text-[#F46B83]">
+                      {item.number}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded border border-neutral-200 p-3.5 dark:border-neutral-800">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  Nearby Map Finder (Police, Gendarmerie, Hospitals)
+                </h2>
+                <select
+                  value={selectedWilaya}
+                  onChange={(e) => void handleWilayaChange(e.target.value)}
+                  className="rounded border border-neutral-300 bg-neutral-50 px-2 py-1 text-xs font-semibold focus:border-[#006233] focus:outline-none dark:border-neutral-700 dark:bg-neutral-900"
+                >
+                  {WILAYAS.map((w) => (
+                    <option key={w.code} value={w.code}>
+                      {w.code} - {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                {(
+                  [
+                    ['Police Stations', 'Commissariat Police Surete'],
+                    ['Gendarmerie', 'Gendarmerie Nationale'],
+                    ['Hospitals / ER', 'Hopital Urgences'],
+                    ['Post Offices', 'Algerie Poste'],
+                  ] as const
+                ).map(([label, query]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() =>
+                      navigateTo(
+                        buildMapsSearchUrl(query, activeWilayaObj.aladhanCity)
+                      )
+                    }
+                    className="cursor-pointer rounded border border-neutral-300 px-2.5 py-2 text-left font-semibold hover:border-[#006233] hover:text-[#006233] dark:border-neutral-700 dark:hover:border-[#3DB877] dark:hover:text-[#3DB877]"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section>
+              <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                Pay Bills, Transport & Official Portals
+              </h2>
+              <div className="divide-y divide-neutral-200 rounded border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                {OFFICIAL_PORTALS.map((portal) => (
+                  <button
+                    key={portal.url}
+                    type="button"
+                    onClick={() => navigateTo(portal.url)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 px-3 py-2 text-left text-xs hover:bg-neutral-50 dark:hover:bg-neutral-900"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#006233] dark:text-[#3DB877]">
+                        {portal.name}
+                      </div>
+                      <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                        {portal.note}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10px] uppercase text-neutral-400">
+                      {portal.category}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section>
+              <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                Quick Survival Notes (Visitors & Newcomers)
+              </h2>
+              <div className="divide-y divide-neutral-200 rounded border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                {SURVIVAL_BASICS.map((tip) => (
+                  <div key={tip.label} className="px-3 py-2 text-xs">
+                    <span className="font-semibold">{tip.label}: </span>
+                    <span className="text-neutral-600 dark:text-neutral-300">
+                      {tip.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        ) : activeTab === 'weather' ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="flex items-center gap-2 text-xs font-semibold">
@@ -443,18 +602,12 @@ export const App = () => {
                   ))}
                 </select>
               </label>
-
-              {wilayaSnapshot?.prayers?.hijriDate ? (
-                <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                  {wilayaSnapshot.prayers.hijriDate}
-                </span>
-              ) : null}
             </div>
 
             {loadingWilaya ? (
               <div className="h-32 animate-pulse rounded bg-neutral-100 dark:bg-neutral-800" />
             ) : (
-              <>
+              <div className="space-y-4">
                 <section className="rounded border border-neutral-200 p-3.5 dark:border-neutral-800">
                   <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     Current Weather ({wilayaSnapshot?.wilaya.name})
@@ -505,17 +658,86 @@ export const App = () => {
                   )}
                 </section>
 
-                <section className="rounded border border-neutral-200 p-3.5 dark:border-neutral-800">
-                  <div className="mb-2 flex items-center justify-between">
-                    <h2 className="text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
-                      Prayer Times (Ministry of Religious Affairs)
+                {wilayaSnapshot?.weather?.forecast.length ? (
+                  <section className="rounded border border-neutral-200 p-3.5 dark:border-neutral-800">
+                    <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                      3-Day Outlook
                     </h2>
-                    {nextPrayer ? (
-                      <span className="text-xs font-semibold text-[#006233] dark:text-[#3DB877]">
-                        Next: {nextPrayer.name} {nextPrayer.time}
-                      </span>
-                    ) : null}
-                  </div>
+                    <div className="divide-y divide-neutral-200 text-xs tabular-nums dark:divide-neutral-800">
+                      {wilayaSnapshot.weather.forecast.map((day) => (
+                        <div
+                          key={day.dateIso}
+                          className="flex items-center justify-between py-2"
+                        >
+                          <span className="font-semibold">{day.dateIso}</span>
+                          <span className="text-neutral-500 dark:text-neutral-400">
+                            {day.condition}
+                          </span>
+                          <span className="font-semibold">
+                            {day.minC}° / {day.maxC}°C
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
+              </div>
+            )}
+          </div>
+        ) : activeTab === 'holidays' ? (
+          <div className="space-y-5">
+            <section>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                    <th className="py-2 font-medium">Public Holiday</th>
+                    <th className="py-2 font-medium">Date</th>
+                    <th className="py-2 text-right font-medium">In</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-neutral-200 tabular-nums dark:divide-neutral-800">
+                  {(state?.holidays ?? []).map((h) => (
+                    <tr key={h.dateIso}>
+                      <td className="py-2.5 font-semibold">{h.label}</td>
+                      <td className="py-2.5 text-neutral-600 dark:text-neutral-300">
+                        {h.dateIso}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
+                        {h.daysRemaining === 0
+                          ? 'Today'
+                          : `${h.daysRemaining}d`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+                Lunar holidays (Eid al-Fitr, Eid al-Adha, 1st Muharram, Ashura,
+                Mawlid) follow official sighting announcements.
+              </p>
+            </section>
+
+            <section className="border-t border-neutral-200 pt-4 dark:border-neutral-800">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPrayers((prev) => !prev)}
+                  className="cursor-pointer rounded border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  {showPrayers
+                    ? 'Hide Prayer Times'
+                    : 'Show Prayer Times (Optional)'}
+                </button>
+                {showPrayers && wilayaSnapshot?.prayers?.hijriDate ? (
+                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                    {wilayaSnapshot.wilaya.name} ·{' '}
+                    {wilayaSnapshot.prayers.hijriDate}
+                  </span>
+                ) : null}
+              </div>
+
+              {showPrayers ? (
+                <div className="mt-3">
                   {wilayaSnapshot?.prayers ? (
                     <div className="grid grid-cols-3 gap-2 tabular-nums sm:grid-cols-6">
                       {(
@@ -553,47 +775,18 @@ export const App = () => {
                       Prayer times unavailable right now.
                     </p>
                   )}
-                </section>
-              </>
-            )}
-          </div>
-        ) : activeTab === 'holidays' ? (
-          <div className="space-y-4">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                  <th className="py-2 font-medium">Public Holiday</th>
-                  <th className="py-2 font-medium">Date</th>
-                  <th className="py-2 text-right font-medium">In</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-200 tabular-nums dark:divide-neutral-800">
-                {(state?.holidays ?? []).map((h) => (
-                  <tr key={h.dateIso}>
-                    <td className="py-2.5 font-semibold">{h.label}</td>
-                    <td className="py-2.5 text-neutral-600 dark:text-neutral-300">
-                      {h.dateIso}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold text-[#006233] dark:text-[#3DB877]">
-                      {h.daysRemaining === 0 ? 'Today' : `${h.daysRemaining}d`}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Islamic public holidays (Eid al-Fitr, Eid al-Adha, 1st Muharram,
-              Ashura, Mawlid) follow official lunar sighting announcements from
-              the Ministry of Religious Affairs.
-            </p>
+                </div>
+              ) : null}
+            </section>
           </div>
         ) : activeTab === 'mod' && state?.isModerator ? (
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold">Square Market Overrides</h2>
+                <h2 className="text-sm font-bold">Square Port-Said Quotes</h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Leave fields empty to use the live fetched rate.
+                  Tip: Setting just EUR Square auto-estimates USD, GBP, and CAD
+                  once official FX rates are loaded.
                 </p>
               </div>
               <button
@@ -679,7 +872,7 @@ export const App = () => {
                   disabled={busy}
                   className="cursor-pointer rounded bg-[#006233] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#004D28] disabled:opacity-50"
                 >
-                  Save Overrides
+                  Save Quotes
                 </button>
                 <button
                   type="button"
@@ -697,9 +890,7 @@ export const App = () => {
 
       <footer className="border-t border-neutral-200 px-4 py-3 dark:border-neutral-800">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-          <span>
-            OpenER-API · Open-Meteo · Aladhan (Method 19)
-          </span>
+          <span>OpenER-API · Open-Meteo · Aladhan (optional)</span>
           <button
             type="button"
             onClick={() => navigateTo('https://www.reddit.com/r/Algeria_213')}

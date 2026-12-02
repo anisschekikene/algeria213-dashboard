@@ -251,8 +251,10 @@ export const parseOpenMeteoResponse = (
       weather_code?: unknown;
     };
     daily?: {
+      time?: unknown[];
       temperature_2m_max?: unknown[];
       temperature_2m_min?: unknown[];
+      weather_code?: unknown[];
     };
   };
 
@@ -263,6 +265,23 @@ export const parseOpenMeteoResponse = (
     typeof curr.weather_code === 'number' ? curr.weather_code : -1;
   const maxRaw = obj.daily?.temperature_2m_max?.[0];
   const minRaw = obj.daily?.temperature_2m_min?.[0];
+
+  const forecast: WeatherSnapshot['forecast'] = [];
+  const times = Array.isArray(obj.daily?.time) ? obj.daily.time : [];
+  for (let i = 0; i < Math.min(3, times.length); i++) {
+    const dateIso = typeof times[i] === 'string' ? (times[i] as string) : '';
+    const dMin = obj.daily?.temperature_2m_min?.[i];
+    const dMax = obj.daily?.temperature_2m_max?.[i];
+    const dCode = obj.daily?.weather_code?.[i];
+    if (dateIso && typeof dMin === 'number' && typeof dMax === 'number') {
+      forecast.push({
+        dateIso,
+        minC: Math.round(dMin),
+        maxC: Math.round(dMax),
+        condition: weatherCodeToLabel(typeof dCode === 'number' ? dCode : -1),
+      });
+    }
+  }
 
   return {
     temperatureC: Math.round(curr.temperature_2m),
@@ -281,6 +300,7 @@ export const parseOpenMeteoResponse = (
     condition: weatherCodeToLabel(weatherCode),
     maxC: typeof maxRaw === 'number' ? Math.round(maxRaw) : null,
     minC: typeof minRaw === 'number' ? Math.round(minRaw) : null,
+    forecast,
   };
 };
 

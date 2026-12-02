@@ -1,11 +1,13 @@
 import { context, reddit, redis } from '@devvit/web/server';
 import {
+  FEATURED_REGION_CODES,
   WILAYAS,
   type CoreSquareCurrency,
   type CurrencyRate,
   type DashboardModOverrides,
   type DashboardState,
   type RatesPayload,
+  type RegionWeatherSummary,
   type WilayaLocation,
   type WilayaSnapshot,
 } from '../../shared/dashboard';
@@ -19,6 +21,7 @@ import {
 const KEYS = {
   rates: 'algeria213dash:rates',
   overrides: 'algeria213dash:overrides',
+  regionalWeather: 'algeria213dash:regionalWeather',
   wilayaPrefix: 'algeria213dash:wilaya:',
 };
 
@@ -89,6 +92,9 @@ export const applyOverridesToRates = (
     existingByCode.set(rate.code, rate);
   }
 
+  const officialEur = existingByCode.get('EUR')?.official ?? 0;
+  const eurOverride = overrides.rates.EUR;
+
   const updatedRates: CurrencyRate[] = payload.rates.map((rate) => {
     const code = rate.code;
     if (code === 'EUR' || code === 'USD' || code === 'GBP' || code === 'CAD') {
@@ -99,6 +105,25 @@ export const applyOverridesToRates = (
           squareBuy: override.buy,
           squareSell: override.sell,
           squareSource: 'Square (Mod)',
+          updatedAt: overrides.updatedAt ?? rate.updatedAt,
+          isManualOverride: true,
+        };
+      }
+      // Auto-derive indicative USD/GBP/CAD Square estimates when mod sets EUR Square
+      if (
+        code !== 'EUR' &&
+        eurOverride &&
+        eurOverride.buy > 0 &&
+        eurOverride.sell > 0 &&
+        officialEur > 0 &&
+        rate.official > 0
+      ) {
+        const ratio = rate.official / officialEur;
+        return {
+          ...rate,
+          squareBuy: Math.round(eurOverride.buy * ratio),
+          squareSell: Math.round(eurOverride.sell * ratio),
+          squareSource: 'Est. from EUR',
           updatedAt: overrides.updatedAt ?? rate.updatedAt,
           isManualOverride: true,
         };
@@ -259,7 +284,7 @@ export const getWilayaSnapshot = async (
     }
   }
 
-  const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wilaya.lat}&longitude=${wilaya.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=Africa%2FAlgiers`;
+  const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${wilaya.lat}&longitude=${wilaya.lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=Africa%2FAlgiers`;
   const prayerUrl = `https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(wilaya.aladhanCity)}&country=Algeria&method=19`;
 
   const [weatherRes, prayerRes] = await Promise.allSettled([
@@ -316,18 +341,77 @@ export const checkIsCurrentUserModerator = async (): Promise<{
   }
 };
 
+export const getRegionalWeather = async (): Promise<RegionWeatherSummary[]> => {
+  const cachedRaw = await redis.get(KEYS.regionalWeather);
+  if (cachedRaw) {
+    try {
+      const parsed = JSON.parse(cachedRaw) as {
+        fetchedAt: string;
+        items: RegionWeatherSummary[];
+      };
+      const ms = Date.parse(parsed.fetchedAt);
+      if (
+        !Number.isNaN(ms) &&
+        Date.now() - ms < WILAYA_CACHE_MS &&
+        Array.isArray(parsed.items) &&
+        parsed.items.length > 0
+      ) {
+        return parsed.items;
+      }
+    } catch {
+      // Refetch
+    }
+  }
+
+  const targets = FEATURED_REGION_CODES.map((code) => findWilaya(code));
+  const results = await Promise.allSettled(
+    targets.map(async (w) => {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${w.lat}&longitude=${w.lon}&current=temperature_2m,weather_code&timezone=Africa%2FAlgiers`;
+      const res = await withTimeout(fetch(url), 8000, `Open-Meteo ${w.code}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const parsed = parseOpenMeteoResponse(await res.json());
+      if (!parsed) throw new Error('Invalid weather payload');
+      return {
+        code: w.code,
+        name: w.aladhanCity,
+        temperatureC: parsed.temperatureC,
+        condition: parsed.condition,
+      };
+    })
+  );
+
+  const items: RegionWeatherSummary[] = [];
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      items.push(res.value);
+    }
+  }
+
+  if (items.length > 0) {
+    await redis.set(
+      KEYS.regionalWeather,
+      JSON.stringify({ fetchedAt: new Date().toISOString(), items })
+    );
+  }
+
+  return items;
+};
+
 export const getDashboardState = async (
   wilayaCode: string = '16'
 ): Promise<DashboardState> => {
-  const [rates, defaultWilaya, overrides, auth] = await Promise.all([
-    getCachedRates(true),
-    getWilayaSnapshot(wilayaCode),
-    getModOverrides(),
-    checkIsCurrentUserModerator(),
-  ]);
+  const [rates, regionalWeather, defaultWilaya, overrides, auth] =
+    await Promise.all([
+      getCachedRates(true),
+      getRegionalWeather(),
+      getWilayaSnapshot(wilayaCode),
+      getModOverrides(),
+      checkIsCurrentUserModerator(),
+    ]);
 
   return {
     rates,
+    regionalWeather,
     defaultWilaya,
     holidays: getUpcomingHolidays(),
     overrides,

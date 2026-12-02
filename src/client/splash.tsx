@@ -5,7 +5,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { DashboardState } from '../shared/dashboard';
 import { AlgeriaMark } from './components/AlgeriaEmblem';
-import { formatDzd, formatRelativeTime, getNextPrayer } from './utils';
+import { formatDzd, getAlgeriaClock } from './utils';
 import { trpc } from './trpc';
 
 const CORE_CODES = ['EUR', 'USD', 'GBP', 'CAD'] as const;
@@ -55,8 +55,8 @@ export const Splash = () => {
     rates.find((r) => r.code === code)
   ).filter((r): r is NonNullable<typeof r> => Boolean(r));
 
-  const wilaya = data?.defaultWilaya;
-  const nextPrayer = getNextPrayer(wilaya?.prayers ?? null);
+  const regionalWeather = data?.regionalWeather ?? [];
+  const nextHoliday = data?.holidays[0] ?? null;
 
   return (
     <div className="flex min-h-screen flex-col justify-between border-t-2 border-[#006233] bg-white text-[#111315] dark:bg-[#0E1113] dark:text-[#EDEFF1]">
@@ -66,13 +66,14 @@ export const Splash = () => {
             <div className="flex items-center gap-2">
               <AlgeriaMark size={20} />
               <h1 className="text-sm font-bold tracking-tight">
-                r/Algeria_213 Daily Dashboard
+                r/Algeria_213 Practical Hub
               </h1>
             </div>
-            <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
-              {data?.rates.lastSyncAt
-                ? `Synced ${formatRelativeTime(data.rates.lastSyncAt)}`
-                : 'DZD · Weather · Prayers'}
+            <span className="text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+              {getAlgeriaClock()}
+              {nextHoliday
+                ? ` · ${nextHoliday.label} (${nextHoliday.daysRemaining}d)`
+                : ''}
             </span>
           </div>
         </header>
@@ -89,60 +90,44 @@ export const Splash = () => {
             </div>
           ) : (
             <div className="space-y-3">
-              {wilaya?.weather || wilaya?.prayers ? (
-                <section className="rounded border border-neutral-200 px-3 py-2.5 dark:border-neutral-800">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold">
-                      {wilaya.wilaya.name}
-                      {wilaya.weather
-                        ? `: ${wilaya.weather.temperatureC}°C, ${wilaya.weather.condition}`
-                        : ''}
-                    </span>
-                    {nextPrayer ? (
-                      <span className="font-semibold text-[#006233] dark:text-[#3DB877]">
-                        Next: {nextPrayer.name} {nextPrayer.time}
-                      </span>
-                    ) : null}
-                  </div>
-                  {wilaya.prayers ? (
-                    <div className="mt-2 grid grid-cols-5 gap-1.5 border-t border-neutral-200 pt-2 text-center text-[11px] tabular-nums dark:border-neutral-800">
-                      {(
-                        [
-                          ['Fajr', wilaya.prayers.fajr],
-                          ['Dhuhr', wilaya.prayers.dhuhr],
-                          ['Asr', wilaya.prayers.asr],
-                          ['Maghrib', wilaya.prayers.maghrib],
-                          ['Isha', wilaya.prayers.isha],
-                        ] as const
-                      ).map(([label, time]) => (
-                        <div key={label}>
-                          <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                            {label}
-                          </div>
-                          <div className="font-semibold">{time}</div>
-                        </div>
-                      ))}
+              {regionalWeather.length > 0 ? (
+                <section className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {regionalWeather.map((city) => (
+                    <div
+                      key={city.code}
+                      className="rounded border border-neutral-200 px-2.5 py-1.5 dark:border-neutral-800"
+                    >
+                      <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                        {city.name}
+                      </div>
+                      <div className="flex items-baseline justify-between gap-1 tabular-nums">
+                        <span className="text-sm font-bold">
+                          {city.temperatureC}°C
+                        </span>
+                        <span className="truncate text-[10px] text-neutral-500 dark:text-neutral-400">
+                          {city.condition}
+                        </span>
+                      </div>
                     </div>
-                  ) : null}
+                  ))}
                 </section>
               ) : null}
 
               {coreRates.length === 0 ? (
-                <div className="flex items-center justify-between rounded border border-neutral-200 px-3 py-2.5 dark:border-neutral-800">
+                <div className="flex items-center justify-between rounded border border-neutral-200 px-3 py-2 dark:border-neutral-800">
                   <div>
                     <p className="text-xs font-semibold">
-                      DZD rates not synced yet
+                      DZD rates pending sync
                     </p>
                     <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                      Official rates sync once open.er-api.com is approved, or
-                      set Square quotes in the Mod tab.
+                      Open for Emergency Numbers, Bill Portals, Weather & Maps.
                     </p>
                   </div>
                   <button
                     type="button"
                     disabled={syncing}
                     onClick={() => void handleRetry()}
-                    className="ml-2 shrink-0 cursor-pointer rounded bg-[#006233] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#004D28] disabled:opacity-50"
+                    className="ml-2 shrink-0 cursor-pointer rounded bg-[#006233] px-3 py-1 text-xs font-semibold text-white hover:bg-[#004D28] disabled:opacity-50"
                   >
                     {syncing ? 'Syncing...' : 'Sync'}
                   </button>
@@ -151,11 +136,9 @@ export const Splash = () => {
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-                      <th className="py-1.5 font-medium">Currency</th>
-                      <th className="py-1.5 text-right font-medium">
-                        Official
-                      </th>
-                      <th className="py-1.5 text-right font-medium">
+                      <th className="py-1 font-medium">Currency</th>
+                      <th className="py-1 text-right font-medium">Official</th>
+                      <th className="py-1 text-right font-medium">
                         Square Buy / Sell
                       </th>
                     </tr>
@@ -181,6 +164,11 @@ export const Splash = () => {
                   </tbody>
                 </table>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-2 text-[11px] text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
+                <span>Emergency: Police 1548 · Gendarmerie 1055 · Civil Prot. 14</span>
+                <span>DZD Converter · Bill Links · Maps</span>
+              </div>
             </div>
           )}
         </main>
@@ -193,7 +181,7 @@ export const Splash = () => {
             className="cursor-pointer rounded bg-[#006233] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#004D28]"
             onClick={(e) => requestExpandedMode(e.nativeEvent, 'game')}
           >
-            Open Dashboard
+            Open Practical Hub
           </button>
 
           <button
